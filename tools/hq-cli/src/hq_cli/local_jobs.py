@@ -20,6 +20,8 @@ QUOTED = {
 
 
 def content_requests(p):
+    if p.get("source") == "tikhub-web-v3":
+        return 1
     return int(p.get("source") != "public") + (0 if p.get("reuse_comments") else collect_content.MAX_PAGES)
 
 
@@ -37,6 +39,10 @@ def quote_route(name, p):
         )
         content = name == "collect-content"
         if content:
+            if route == "tikhub-web-v3":
+                collect_content.web_detail_params(p["url"])
+                if p.get("reuse_comments"):
+                    raise ValueError("Web V3 仅取正文")
             collect_content.target(p["url"])
             route = "tikhub"
         if p.get("media_type") == "live-photo":
@@ -83,6 +89,8 @@ def quote_route(name, p):
                 raise ValueError(
                     "请先确认该作品允许下载，再传 download_authorized=true"
                 )
+            if p.get("source") == "tikhub-web-v3":
+                unit = max(unit, Decimal("0.01"))
             price = unit * (content_requests(p) if content else 2 if source == "bilibili" else 1)
         elif source not in ("commons", "nasa", "bilibili", "douyin", "xhs"):
             from .public_video import HOSTS
@@ -205,7 +213,9 @@ def generate(db, name, p, confirm, token):
             from pathlib import Path
 
             tmp = Path(directory)
-            if name == "collect-content":
+            if name == "collect-content" and p.get("source") == "tikhub-web-v3":
+                result = collect_content.web_detail(p["url"], key, tmp)
+            elif name == "collect-content":
                 previous = None
                 if p.get("reuse_comments"):
                     prior = db.execute("SELECT * FROM jobs WHERE id=? AND engine='collect-content' AND status IN ('completed','partial')",
@@ -256,7 +266,7 @@ def generate(db, name, p, confirm, token):
         db.execute(
             "UPDATE jobs SET status=?,asset_id=? WHERE id=?",
             (
-                "partial" if result.get("delivery") == "partial" else "completed",
+                "partial" if result.get("delivery") in ("partial", "unavailable") else "completed",
                 asset.get("id"),
                 row["id"],
             ),

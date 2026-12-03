@@ -675,7 +675,7 @@ def build_parser(independent=False):
     run.add_argument("--expected-cost", type=int)
     if independent:
         run.add_argument("--media-type", choices=("video","live-photo"))
-        run.add_argument("--source", choices=("public","browser","tikhub","tikhub-sample"))
+        run.add_argument("--source", choices=("public","browser","tikhub","tikhub-sample","tikhub-web-v3"))
         run.add_argument("--download-authorized", action="store_true")
         run.add_argument("--url", help="作品分享链接，供 collect-content、collect-video 或 collect-transcript 使用")
     run.add_argument("--file")

@@ -154,6 +154,77 @@ def public_body(site, ident, link, tmp, budget, receipt):
                 displayed_count=(note.get("interactInfo") or {}).get("commentCount"))
 
 
+WEB_DETAIL = "/api/v1/xiaohongshu/web_v3/fetch_note_detail"
+
+
+def web_detail_params(link):
+    site, ident = target(link)
+    tokens = urllib.parse.parse_qs(share_video.parsed(link).query, keep_blank_values=True).get("xsec_token", [])
+    if site != "xhs" or not ident or len(tokens) != 1 or not tokens[0].strip():
+        raise ValueError("Web V3 需要含唯一 xsec_token 的小红书作品直链")
+    return {"note_id": ident, "xsec_token": tokens[0]}
+
+
+def web_detail(link, key, tmp):
+    params = web_detail_params(link)
+    ident = params["note_id"]
+    budget = {"requests": 0, "deadline": time.monotonic() + 45}
+    receipt = {"endpoint": WEB_DETAIL, "checked_at": datetime.now(timezone.utc).isoformat(),
+               "parameter_names": list(params)}
+    result = dict(work_id=ident, platform="xhs", source_url="https://www.xiaohongshu.com/explore/" + ident,
+                  text="", title="", author=None, tags=[], displayed_count=None, body_only=True,
+                  provider="tikhub", body_source="tikhub-web-v3", comment_requests=0, source_receipt=receipt)
+    page = tmp / "detail.json"
+    try:
+        share_video.fetch("https://api.tikhub.io" + WEB_DETAIL + "?" + urllib.parse.urlencode(params),
+                          page, ("api.tikhub.io",), budget, 4 * 1024 * 1024, credential=key)
+        data = json.loads(page.read_bytes())
+        if not isinstance(data, dict) or data.get("code") != 200:
+            raise ValueError("TikHub 未返回成功的详情回执")
+        echoed = data.get("params")
+        if isinstance(echoed, dict) and echoed.get("note_id", ident) != ident:
+            raise ValueError("服务回执作品编号不匹配")
+        payload = data.get("data")
+        detail = payload.get("data") if isinstance(payload, dict) else None
+        items = detail.get("items") if isinstance(detail, dict) else None
+        matches = [item.get("note_card") for item in items or [] if isinstance(item, dict) and item.get("id") == ident]
+        if len(matches) != 1 or not isinstance(matches[0], dict) or matches[0].get("note_id", ident) != ident:
+            raise ValueError("详情列表缺少与本帖编号唯一匹配的笔记")
+        card = matches[0]
+        body = card.get("desc")
+        if not isinstance(body, str) or not body.strip():
+            raise ValueError("该笔记未返回可读正文")
+        result.update(text=body, title=card.get("title") or "", author=(card.get("user") or {}).get("nickname"),
+                      tags=[tag["name"] for tag in card.get("tag_list") or [] if tag.get("name")],
+                      body_status="available", delivery="complete")
+        receipt["body_field"] = "data.data.items[id=work_id].note_card.desc"
+    except (ValueError, OSError, subprocess.SubprocessError) as exc:
+        result.update(body_status="unavailable", delivery="unavailable", body_error=safe_error(exc))
+    if page.is_file():
+        raw = page.read_bytes()
+        receipt["response_sha256"] = hashlib.sha256(raw).hexdigest()
+        try:
+            envelope = json.loads(raw)
+        except (ValueError, UnicodeError):
+            envelope = {}
+        if isinstance(envelope, dict):
+            if isinstance(envelope.get("detail"), dict):
+                envelope = envelope["detail"]
+            echoed = envelope.get("params")
+            if isinstance(echoed, dict):
+                receipt["note_id_matches"] = echoed.get("note_id") == ident
+                receipt["share_token_matches"] = echoed.get("xsec_token") == params["xsec_token"]
+            if "本次请求不会被扣费" in str(envelope.get("message_zh", "")):
+                receipt["provider_billing_statement"] = "本次请求不会被扣费"
+            rid = envelope.get("request_id")
+            if isinstance(rid, str) and re.fullmatch(r"[a-fA-F0-9-]{32,36}", rid):
+                receipt["request_id"] = rid
+            if isinstance(envelope.get("code"), int):
+                receipt["provider_code"] = envelope["code"]
+    result["provider_requests"] = budget["requests"]
+    return save(result, tmp)
+
+
 def body_only(link):
     root = local_store.root()
     root.mkdir(mode=0o700, parents=True, exist_ok=True)

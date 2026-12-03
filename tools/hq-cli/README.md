@@ -1,6 +1,6 @@
 # 黄雀独立 CLI
 
-本地开发版 `0.16.0.dev4`。安装后执行 `hq version` 会返回 `runtime: independent`。CLI 不读取黄雀主站授权、不连接主站或泽龙中转站。它在当前用户的独立目录保存本机任务、项目和素材。
+本地开发版 `0.16.0.dev5`。安装后执行 `hq version` 会返回 `runtime: independent`。CLI 不读取黄雀主站授权、不连接主站或泽龙中转站。它在当前用户的独立目录保存本机任务、项目和素材。
 
 ```sh
 hq status
@@ -55,6 +55,10 @@ B 站可选无登录的公开路线，要求作品详情允许下载。DASH 取�
     hq collect-content '完整作品分享链接' --body-only
 
 仅正文模式直接请求官方分享页，保留分享参数。回执省略参数值。作品正文缺失或页面要求验证时，命令返回非零状态并说明原因。
+
+需要用 TikHub Web V3 单独查询小红书正文时，先用下面的命令取得报价。核对单次金额后才能把同一报价令牌传给同一命令的 `--confirm --quote-token="$QUOTE_TOKEN"`。它只向详情端点提交作品编号与分享令牌，无评论请求。
+
+    hq run collect-content --url "$SHARE_URL" --source tikhub-web-v3
 
     hq collect-content '作品分享链接' --max-usd 0.03
 

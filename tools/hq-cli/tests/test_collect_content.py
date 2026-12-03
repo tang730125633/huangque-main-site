@@ -108,6 +108,60 @@ class CollectContentTests(unittest.TestCase):
             self.assertEqual("/login", result["source_receipt"]["redirect_path"])
             self.assertNotIn("private", err.getvalue())
 
+    def test_web_detail_binds_one_paid_call_and_refuses_another_note(self):
+        from hq_cli import local_jobs
+        from urllib.parse import parse_qs, urlsplit
+        from contextlib import closing
+        work = "e" * 24
+        link = "https://www.xiaohongshu.com/explore/" + work + "?xsec_token=private"
+        card = {"note_id": work, "title": "标题", "desc": "正文\n#原话题", "user": {"nickname": "作者"}}
+        item = {"id": work, "note_card": card}
+
+        def transport(url, path, hosts, budget, limit, credential):
+            self.assertEqual("key", credential)
+            self.assertEqual(content.WEB_DETAIL, urlsplit(url).path)
+            self.assertEqual({"note_id": [work], "xsec_token": ["private"]}, parse_qs(urlsplit(url).query))
+            budget["requests"] += 1
+            path.write_text(json.dumps({"code": 200, "data": {"data": {"items": [item]}}}))
+
+        with tempfile.TemporaryDirectory() as directory, patch.object(local_store, "root", return_value=Path(directory)), \
+             patch.object(content, "credential", return_value="key"), \
+             patch.object(content.share_video, "fetch", side_effect=transport) as send, \
+             closing(local_store.connect()) as db:
+            p = {"url": link, "source": "tikhub-web-v3"}
+            q = local_jobs.generate(db, "collect-content", p, False, None)
+            self.assertEqual(("0.01", 1), (q["maximum_estimate"], q["provider_requests_maximum"]))
+            send.assert_not_called()
+            for _ in range(2):
+                r = local_jobs.generate(db, "collect-content", p, True, q["quote_token"])["result"]
+                self.assertEqual((card["desc"], 1, 0), (r["text"], r["provider_requests"], r["comment_requests"]))
+                self.assertNotIn("private", str(r))
+            send.assert_called_once()
+            item["id"] = "b" * 24
+            r = content.web_detail(link, "key", Path(directory))
+            self.assertEqual("unavailable", r["delivery"])
+            self.assertEqual("", r["text"])
+
+    def test_web_detail_error_records_receipt_without_response_secrets(self):
+        work = "f" * 24
+        link = "https://www.xiaohongshu.com/explore/" + work + "?xsec_token=private"
+
+        def fail(url, path, hosts, budget, limit, credential):
+            budget["requests"] += 1
+            path.write_text(json.dumps({"detail": {"code": 400, "request_id": "a" * 32,
+                "params": {"note_id": work, "xsec_token": "private"}, "message_zh": "本次请求不会被扣费。"}}))
+            raise ValueError("api.tikhub.io HTTP 400")
+
+        with tempfile.TemporaryDirectory() as directory, patch.object(local_store, "root", return_value=Path(directory)), \
+             patch.object(content.share_video, "fetch", side_effect=fail) as send:
+            r = content.web_detail(link, "key", Path(directory))
+            send.assert_called_once()
+            receipt = r["source_receipt"]
+            self.assertEqual((400, True, True, "a"*32), (receipt["provider_code"], receipt["note_id_matches"],
+                             receipt["share_token_matches"], receipt["request_id"]))
+            self.assertIn("不会被扣费", receipt["provider_billing_statement"])
+            self.assertNotIn("private", str(r))
+
     def test_refuse_wrong_work(self):
         with self.assertRaisesRegex(ValueError, "不匹配"):
             content.document("douyin", "123", {"aweme_detail": {"aweme_id": "124", "desc": "错帖"}})

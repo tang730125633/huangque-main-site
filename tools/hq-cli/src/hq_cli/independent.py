@@ -89,7 +89,7 @@ def describe(identifier):
         input_schema = {**input_schema, "properties": {"url": {"type": "string", "minLength": 8, "maxLength": 2048,
                         "description": "单个抖音或小红书作品链接（含官方短链、抖音搜索弹窗）"},
                         "reuse_comments": {"type": "integer", "minimum": 1, "description": "复用同帖已有评论的本地任务编号，仅补正文"},
-                        "source": {"type": "string", "enum": ["public", "tikhub"], "description": "正文来源；public 只用 HTTPS 读取原帖，评论仍用 TikHub"}}}
+                        "source": {"type": "string", "enum": ["public", "tikhub", "tikhub-web-v3"], "description": "tikhub-web-v3 仅查一次小红书正文，不取评论；public 从原帖取正文，评论仍用 TikHub"}}}
         description = "加 --body-only 免费从官方分享页仅读正文。hq collect-content 作品链接 可先看报价，加 --max-usd 金额确认。最多2页30条，输出正文评论 Markdown 和 JSON"
     if identifier=="collect-video":
         description+="。实况照片快捷入口：hq live-photo 作品链接 --confirm"
@@ -220,6 +220,8 @@ def main(argv=None):
                             value = local_store.import_file(db, identifier.split("-")[0], args.file)
                         else:
                             value = local_store.manage(db, identifier, p)
+                if identifier == "collect-content" and value.get("result", {}).get("delivery") == "unavailable":
+                    raise cli.CliError(4, "body_unavailable", value["result"]["body_error"], value)
                 list_field = {"voices": "voices", "channels": "channels", "tasks": "tasks", "assets": "assets",
                               "digital-ip-projects": "projects", "leads-crm": "leads"}.get(identifier)
                 if list_field:
