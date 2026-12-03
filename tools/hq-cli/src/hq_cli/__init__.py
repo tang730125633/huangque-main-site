@@ -1,3 +1,3 @@
-"""HQ CLI: scoped Huangque main-site capabilities for agents."""
+"""HQ CLI: independent Huangque capabilities for agents."""
 
-__version__ = "0.15.15"
+__version__ = "0.16.0.dev1"

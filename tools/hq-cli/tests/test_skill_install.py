@@ -58,6 +58,12 @@ FIXTURE_MANIFEST_SHA256 = hashlib.sha256(manifest_bytes()).hexdigest()
 
 
 class SkillInstallTests(unittest.TestCase):
+    def setUp(self):
+        # Archived site Skill manifests speak the stable-release version protocol.
+        version = patch.object(skill_install, "__version__", "0.15.15")
+        version.start()
+        self.addCleanup(version.stop)
+
     def test_manifest_is_pinned_to_the_reviewed_skill_release(self):
         self.assertEqual("0.4.0", skill_install.SKILL_VERSION)
         self.assertIn(skill_install.SKILL_COMMIT, skill_install.MANIFEST_URL)
@@ -164,7 +170,7 @@ class SkillInstallTests(unittest.TestCase):
             with patch("sys.stdout") as stdout:
                 stdout.write.side_effect = lambda value: None
                 stdout.flush.side_effect = lambda: None
-                self.assertEqual(0, cli.main(["skill", "install", "pi", "--json"]))
+                self.assertEqual(0, cli._site_main(["skill", "install", "pi", "--json"]))
 
 
 if __name__ == "__main__":

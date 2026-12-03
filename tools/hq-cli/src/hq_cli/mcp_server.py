@@ -9,7 +9,7 @@ import subprocess
 import sys
 
 from . import __version__
-from .catalog import CAPABILITIES, ENVIRONMENTS
+from .catalog import CAPABILITIES
 
 
 PROTOCOL_VERSION = "2026-07-28"
@@ -38,7 +38,7 @@ CONTROL_TOOLS = {
         "read_only": True,
     },
     "hq_cli_channels": {
-        "description": "Read the current account's available Huangque provider channels.",
+        "description": "Inspect independently configured speech engines and local availability.",
         "schema": {"type": "object", "properties": {}, "additionalProperties": False},
         "command": lambda arguments: ["channels"],
         "read_only": True,
@@ -55,43 +55,22 @@ CONTROL_TOOLS = {
         "read_only": True,
     },
     "hq_cli_doctor": {
-        "description": "Check the fixed Huangque service endpoints without changing account data.",
+        "description": "Check the independent CLI and local speech engine configuration.",
         "schema": {
             "type": "object",
-            "properties": {"environment": {"type": "string", "enum": sorted(ENVIRONMENTS)}},
+            "properties": {"environment": {"type": "string", "enum": ["local"]}},
             "additionalProperties": False,
         },
-        "command": lambda arguments: ["doctor", "--environment", arguments.get("environment", "main")],
+        "command": lambda arguments: ["doctor", "--environment", arguments.get("environment", "local")],
         "read_only": True,
     },
     "hq_cli_status": {
-        "description": "Read the currently authorized Huangque account and scopes.",
+        "description": "Read independent runtime and provider configuration status.",
         "schema": {"type": "object", "properties": {}, "additionalProperties": False},
         "command": lambda arguments: ["status"],
         "read_only": True,
     },
-    "hq_cli_login": {
-        "description": "Start Huangque device authorization. This may open a browser and waits for the user to approve.",
-        "schema": {
-            "type": "object",
-            "properties": {"no_browser": {"type": "boolean", "default": False}},
-            "additionalProperties": False,
-        },
-        "command": lambda arguments: ["login"] + (["--no-browser"] if arguments.get("no_browser") else []),
-        "read_only": False,
-    },
-    "hq_cli_logout": {
-        "description": "Revoke and remove the current Huangque CLI authorization. Requires explicit confirmation.",
-        "schema": {
-            "type": "object",
-            "properties": {"confirm": {"type": "boolean", "const": True}},
-            "required": ["confirm"],
-            "additionalProperties": False,
-        },
-        "command": lambda arguments: ["logout"],
-        "read_only": False,
-        "destructive": True,
-    },
+
 }
 
 
@@ -183,9 +162,11 @@ def list_tools():
             "inputSchema": definition["schema"],
             "annotations": annotations,
         })
-    for capability in CAPABILITIES.values():
+    from .independent import LOCAL, describe
+    for identifier in sorted(LOCAL):
+        capability = describe(identifier)
         side_effect = capability["side_effect"]
-        destructive = capability.get("agent", {}).get("operation") == "delete"
+        destructive = side_effect == "delete"
         confirmation = " Explicit confirmation is required." if capability["confirmation_required"] else ""
         tools.append({
             "name": capability_tool_name(capability["id"]),
@@ -196,7 +177,7 @@ def list_tools():
                 "readOnlyHint": side_effect in {"read", "navigation"},
                 "destructiveHint": destructive,
                 "idempotentHint": side_effect in {"read", "navigation"},
-                "openWorldHint": True,
+                "openWorldHint": identifier == "audio-generate",
             },
         })
     return tools
@@ -241,7 +222,7 @@ def _validate_control_arguments(name, arguments):
         raise ValueError("hq_cli_logout requires confirm=true")
     if name == "hq_cli_describe" and arguments.get("id") not in CAPABILITIES:
         raise ValueError("unknown Huangque capability")
-    if name == "hq_cli_doctor" and arguments.get("environment", "main") not in ENVIRONMENTS:
+    if name == "hq_cli_doctor" and arguments.get("environment", "local") != "local":
         raise ValueError("unknown Huangque environment")
     if "no_browser" in arguments and not isinstance(arguments["no_browser"], bool):
         raise ValueError("no_browser must be a boolean")

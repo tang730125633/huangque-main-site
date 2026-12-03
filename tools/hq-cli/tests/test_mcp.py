@@ -2,7 +2,8 @@ import io
 import json
 import unittest
 
-from hq_cli import mcp_server
+from hq_cli import __version__, mcp_server
+from hq_cli.independent import LOCAL
 from hq_cli.catalog import CAPABILITIES
 
 
@@ -10,44 +11,16 @@ class McpServerTests(unittest.TestCase):
     def test_every_capability_is_a_distinct_typed_tool(self):
         tools = mcp_server.list_tools()
         by_name = {tool["name"]: tool for tool in tools}
-        self.assertEqual(len(CAPABILITIES) + len(mcp_server.CONTROL_TOOLS), len(tools))
+        self.assertEqual(len(LOCAL) + len(mcp_server.CONTROL_TOOLS), len(tools))
         self.assertEqual(len(tools), len(by_name))
-        for identifier in CAPABILITIES:
+        for identifier in LOCAL:
             self.assertIn(mcp_server.capability_tool_name(identifier), by_name)
-        paid = by_name["hq_collect_content"]["inputSchema"]
-        self.assertIn("url", paid["properties"])
+        self.assertNotIn("hq_collect_content", by_name)
+        paid = by_name["hq_audio_generate"]["inputSchema"]
+        self.assertIn("text", paid["properties"])
         self.assertIn("confirm", paid["properties"])
         self.assertIn("quote_token", paid["properties"])
-        upload = by_name["hq_image_upload"]["inputSchema"]
-        self.assertEqual({"file", "confirm"}, set(upload["required"]))
-        digital_human_audio = by_name[
-            "hq_digital_human_oneclick_audio_upload"
-        ]["inputSchema"]
-        self.assertEqual(
-            {"file", "confirm", "run_id"},
-            set(digital_human_audio["required"]),
-        )
-        self.assertEqual(
-            "^dh-run-[A-Za-z0-9._:-]{8,128}$",
-            digital_human_audio["properties"]["run_id"]["pattern"],
-        )
-        director_upload = by_name["hq_director_breakdown_upload"]["inputSchema"]
-        self.assertEqual({"file"}, set(director_upload["required"]))
-        self.assertEqual(
-            {"file", "confirm", "quote_token", "expected_cost"},
-            set(director_upload["properties"]),
-        )
-        single = by_name["hq_matrix_template_generate"]["inputSchema"]
-        self.assertIn("font_family", single["properties"])
-        self.assertIn("quote_token", single["properties"])
-        batch = by_name["hq_matrix_template_batch_generate"]["inputSchema"]
-        self.assertEqual((2, 5), (
-            batch["properties"]["count"]["minimum"],
-            batch["properties"]["count"]["maximum"],
-        ))
-        self.assertIn("count", batch["required"])
-        download = by_name["hq_dl"]["inputSchema"]
-        self.assertEqual({"url", "output_file"}, set(download["required"]))
+        self.assertEqual({"file", "confirm"}, set(by_name["hq_image_upload"]["inputSchema"]["required"]))
         self.assertTrue(by_name["hq_asset_delete"]["annotations"]["destructiveHint"])
 
     def test_download_maps_output_file_without_sending_it_to_the_server(self):
@@ -214,7 +187,7 @@ class McpServerTests(unittest.TestCase):
         self.assertEqual("huangque", responses[0]["result"]["serverInfo"]["name"])
         self.assertEqual("2025-06-18", responses[0]["result"]["protocolVersion"])
         self.assertEqual({}, responses[1]["result"])
-        self.assertEqual(len(CAPABILITIES) + len(mcp_server.CONTROL_TOOLS), len(responses[2]["result"]["tools"]))
+        self.assertEqual(len(LOCAL) + len(mcp_server.CONTROL_TOOLS), len(responses[2]["result"]["tools"]))
         self.assertEqual("hq.version/v1", responses[3]["result"]["structuredContent"]["schema"])
 
     def test_current_protocol_uses_stateless_request_metadata(self):
@@ -241,7 +214,7 @@ class McpServerTests(unittest.TestCase):
         responses = [json.loads(line) for line in output.getvalue().splitlines()]
         self.assertEqual(mcp_server.PROTOCOL_VERSION, responses[0]["result"]["supportedVersions"][0])
         self.assertEqual(
-            {"name": "huangque", "version": "0.15.15"},
+            {"name": "huangque", "version": __version__},
             responses[1]["result"]["_meta"][mcp_server.SERVER_INFO_META],
         )
         self.assertEqual([(["version"], "")], calls)

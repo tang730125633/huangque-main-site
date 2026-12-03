@@ -58,7 +58,7 @@ class EditorialCliTests(unittest.TestCase):
                 if confirm:
                     args.append("--confirm")
                 with patch("sys.stdout", output), patch("sys.stderr", error), patch("sys.stdin", stream):
-                    return cli.main(args), error.getvalue()
+                    return cli._site_main(args), error.getvalue()  # Legacy site forwarding contract.
             with patch("hq_cli.client.request_json") as http:
                 code, _ = invoke(False)
                 self.assertNotEqual(0, code)

@@ -634,8 +634,10 @@ def _add_common(parser, help_dest):
     parser.add_argument("-h", "--help", dest=help_dest, action="store_true", help=argparse.SUPPRESS)
 
 
-def build_parser():
+def build_parser(independent=False):
+    environments = ["local"] if independent else sorted(ENVIRONMENTS)
     parser = JsonArgumentParser(prog="hq", add_help=False, allow_abbrev=False)
+    parser.add_argument("--version", dest="version_flag", action="store_true")
     _add_common(parser, "show_help")
     subcommands = parser.add_subparsers(dest="command")
     for name in ("version", "capabilities", "channels", "help", "status", "logout"):
@@ -651,7 +653,7 @@ def build_parser():
     _add_common(run, "show_command_help")
     run.add_argument("id", nargs="?")
     run.add_argument("--input")
-    run.add_argument("--environment", choices=sorted(ENVIRONMENTS), default="main")
+    run.add_argument("--environment", choices=environments, default=environments[0])
     run.add_argument("--open-browser", action="store_true")
     run.add_argument("--confirm", action="store_true")
     run.add_argument("--quote-token")
@@ -661,7 +663,7 @@ def build_parser():
     run.add_argument("--run-id")
     doctor = subcommands.add_parser("doctor", add_help=False, allow_abbrev=False)
     _add_common(doctor, "show_command_help")
-    doctor.add_argument("--environment", choices=sorted(ENVIRONMENTS), default="main")
+    doctor.add_argument("--environment", choices=environments, default=environments[0])
     mcp = subcommands.add_parser("mcp", add_help=False, allow_abbrev=False)
     _add_common(mcp, "show_command_help")
     skill = subcommands.add_parser("skill", add_help=False, allow_abbrev=False)
@@ -683,7 +685,7 @@ def _help(command=None):
     )
 
 
-def main(argv=None):
+def _site_main(argv=None):
     try:
         args = build_parser().parse_args(argv)
         if args.command is None or args.command == "help" or args.show_help or getattr(args, "show_command_help", False):
@@ -961,6 +963,11 @@ def main(argv=None):
         raise CliError(EXIT_USAGE, "usage_error", "unknown command")
     except CliError as exc:
         return _error(exc)
+
+
+def main(argv=None):
+    from .independent import main as independent_main
+    return independent_main(argv)
 
 
 if __name__ == "__main__":

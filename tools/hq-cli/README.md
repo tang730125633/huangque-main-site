@@ -1,3 +1,49 @@
+# 黄雀独立 CLI
+
+本地开发版 `0.16.0.dev1`。安装后执行 `hq version` 会返回 `runtime: independent`。CLI 不读取黄雀主站授权、不连接主站或泽龙中转站。它在当前用户的独立目录保存本机任务、项目和素材。
+
+```sh
+hq status
+hq doctor
+hq channels
+hq run voices
+hq describe audio-generate
+```
+
+## 生成一段语音
+
+把文字和音色写入 `speech.json`。在已安装婷婷的 Mac 上，下面这段输入选用本机语音。
+
+```json
+{"text":"这段语音由黄雀独立命令行生成。","voice":"macos:Tingting"}
+```
+
+```sh
+hq run audio-generate --input @speech.json
+hq run audio-generate --input @speech.json --confirm --quote-token '上一步返回的令牌'
+hq run tasks
+```
+
+确认后，`result.asset.file` 给出音频的绝对路径。`hq run task --input @task.json` 可以按 `{"job_id":任务号}` 查询结果。相同报价只执行一次，报价有效期十分钟。供应商结果不确定时，CLI 保留任务状态供查询。
+
+正式语音沿用黄雀原有四个公共音色、原模型 `cosyvoice-v1` 及阿里百炼官方连接。省略 `voice` 时默认选择原公共音色。只有使用者在本机配置专用的 `HQ_CLI_DASHSCOPE_API_KEY` 和经本人核对的北京地域合同单价 `HQ_CLI_COSYVOICE_V1_CNY_PER_10K` 后才能取得估算。该估算按每个输入字符最多两个计费字符计算，以人民币表示。实际扣费由供应商结算。[百炼计费说明](https://help.aliyun.com/zh/model-studio/model-pricing)
+
+CLI 不读取通用生产密钥，也不会自动切换模型。本机音色支持语速，不能复现原音色、克隆声音或调节音调音量。
+
+## 数据与接口
+
+- `hq capabilities` 与 `hq describe ID` 可查询独立版本对各项业务的支持情况。`not_migrated` 和 `retired` 都会给出原因。旧导航不会自动打开网页。
+- `image-upload`、`video-upload` 和 `audio-upload` 通过 `--file /绝对路径 --confirm` 逐字节导入本地副本，产生独立素材 ID。收藏、标签和删除只操作该工作区的素材。原文件留在原处。
+- `digital-ip-*` 的项目增删改查保留版本检查。`leads-crm` 系列可管理本机录入的跟进记录。历史账号、旧任务、客户数据、已有报告及私有音色均需另行授权迁移。
+- `text-video-templates` 和 `text-video-styles` 提供项目正式代码的模板、样式目录。此目录不代表 Pixelle 渲染服务已就绪。
+- `video-compose-create` 接收本机导入的视频素材 ID。`video-compose-analyze` 调用本机已安装的 Whisper 和 `~/.cache/whisper/small.pt`，再使用原项目的候选片段与剪辑算法。`video-compose-review` 保存审核决定。默认的 `video-compose-render` 使用原口播模板输出带字幕和声音的竖屏 MP4。此模板需要可执行的 HyperFrames 0.7.90、Chrome、FFmpeg 和 FFprobe。双语网感模板及其 0.8.33 渲染环境尚未打包。缺少本机依赖时直接返回原因。
+- `hq mcp` 提供当前独立工具。`hq skill install mcp` 返回连接设置。原站的 Agent Skill 和登录流程仍可通过单独保留的历史版本使用。
+
+默认工作区为 `~/.local/share/hq-cli/workspace/`。环境变量 `HQ_CLI_LOCAL_DIR` 可指定单独的测试工作区。此构建没有公开发布。安装包以 wheel 形式交付，已包含所用项目模块，不需要启动主站或安装服务端代码。
+
+<details>
+<summary>历史主站客户端文档（适用于旧版本）</summary>
+
 <p align="center">
   <img src="./assets/readme/hero-zel-v1.webp" width="100%" alt="Zel and the orange cat guiding discovered capabilities through a quote, confirmation, task, and result gate">
 </p>
@@ -501,3 +547,5 @@ CLI 客户端源码位于本仓库；服务端权限、计费和任务实现仍�
 [MIT](LICENSE) © 2026 Tang Zelong
 
 “黄雀”名称与品牌标识归其权利人所有。
+
+</details>
