@@ -1,6 +1,6 @@
 # 黄雀独立 CLI
 
-本地开发版 `0.16.0.dev2`。安装后执行 `hq version` 会返回 `runtime: independent`。CLI 不读取黄雀主站授权、不连接主站或泽龙中转站。它在当前用户的独立目录保存本机任务、项目和素材。
+本地开发版 `0.16.0.dev3`。安装后执行 `hq version` 会返回 `runtime: independent`。CLI 不读取黄雀主站授权、不连接主站或泽龙中转站。它在当前用户的独立目录保存本机任务、项目和素材。
 
 ```sh
 hq status
@@ -49,6 +49,14 @@ B 站可选无登录的公开路线，要求作品详情允许下载。DASH 取�
 若作者允许保存、正常页面已经打开，可将仅该帖的有序公开媒体清单放在 `page_note` 中，使用 `source=page-export`、`media_type=live-photo`、`download_authorized=true`、`url` 通过 JSON 输入；`page_note.noteId` 或 `awemeId` 必须匹配原帖编号。该路线由操作者提供来源，CLI 不会把它标为独立获取网页。不要放入 Cookie。小红书公开回执省略分享参数。
 
 抖音 `source=tikhub-sample` 是显式选择官方免费固定视频数据，仍需作品 ID 相符；该模式不查询任意视频，不支持实况。普通付费 TikHub 路线还需独立授权与合同费率。小红书视频采用视频笔记接口，实况使用图文笔记接口，各最多调用一次。
+
+## 抖音和小红书正文评论
+
+    hq collect-content '作品分享链接' --max-usd 0.03
+
+省略金额可先获取本地报价。使用个人 TikHub 密钥（HQ_CLI_TIKHUB_API_KEY、TIKHUB_API_KEY 或本机钥匙串 dbs-tikhub-api-key）。每帖查一次正文、最多两页评论，去重后最多 30 条。默认按每次 0.01 美元保守报价，可通过 HQ_CLI_TIKHUB_USD_PER_CALL 设置已核实的合同单价上限。只将作品编号提交给 TikHub。使用官方短链时先通过 HTTPS 解析。
+
+返回的 markdown_file 和 json_file 分别保存可读及结构化结果。图片评论保留附图数量，回复带父评论编号。接口空列表、受限和没有可读文字的情况在回执中标为 partial。可用 hq describe collect-content 或 hq run collect-content --url 配合报价令牌调用。正文失败但评论成功时，传 --reuse-comments 本地任务编号和 --max-usd 0.01，只补同帖正文。
 
 ## 本地创作
 

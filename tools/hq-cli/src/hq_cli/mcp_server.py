@@ -177,7 +177,7 @@ def list_tools():
                 "readOnlyHint": side_effect in {"read", "navigation"},
                 "destructiveHint": destructive,
                 "idempotentHint": side_effect in {"read", "navigation"},
-                "openWorldHint": identifier in {"audio-generate","collect-video","collect-transcript"},
+                "openWorldHint": identifier in {"audio-generate","collect-content","collect-video","collect-transcript"},
             },
         })
     return tools

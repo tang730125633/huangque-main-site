@@ -8,14 +8,19 @@ import tempfile
 import time
 from decimal import Decimal, InvalidOperation
 
-from . import local_store as store, share_video
+from . import collect_content, local_store as store, share_video
 
 QUOTED = {
+    "collect-content",
     "collect-video",
     "collect-transcript",
     "canvas-agent-plan",
     "text-video-generate",
 }
+
+
+def content_requests(p):
+    return int(p.get("source") != "public") + (0 if p.get("reuse_comments") else collect_content.MAX_PAGES)
 
 
 def quote_route(name, p):
@@ -30,6 +35,10 @@ def quote_route(name, p):
             and os.environ.get("HQ_CLI_TIKHUB_API_KEY")
             else "public",
         )
+        content = name == "collect-content"
+        if content:
+            collect_content.target(p["url"])
+            route = "tikhub"
         if p.get("media_type") == "live-photo":
             if (
                 name != "collect-video"
@@ -49,8 +58,8 @@ def quote_route(name, p):
             if source != "douyin":
                 raise ValueError("该官方免费样例仅提供一个指定抖音作品")
         elif route == "tikhub":
-            key = os.environ.get("HQ_CLI_TIKHUB_API_KEY", "")
-            rate = os.environ.get("HQ_CLI_TIKHUB_USD_PER_CALL", "")
+            key = collect_content.credential() if content else os.environ.get("HQ_CLI_TIKHUB_API_KEY", "")
+            rate = os.environ.get("HQ_CLI_TIKHUB_USD_PER_CALL", "0.01" if content else "")
             try:
                 unit = Decimal(rate)
                 if (
@@ -70,11 +79,11 @@ def quote_route(name, p):
                 or any(ch.isspace() for ch in key)
             ):
                 raise ValueError("缺独立 TikHub 授权")
-            if not p.get("download_authorized"):
+            if not content and not p.get("download_authorized"):
                 raise ValueError(
                     "请先确认该作品允许下载，再传 download_authorized=true"
                 )
-            price = unit * (2 if source == "bilibili" else 1)
+            price = unit * (content_requests(p) if content else 2 if source == "bilibili" else 1)
         elif source not in ("commons", "nasa", "bilibili", "douyin", "xhs"):
             from .public_video import HOSTS
 
@@ -125,6 +134,32 @@ def live_photo(db, link):
     return generate(db, "collect-video", p, True, q["quote_token"])
 
 
+def capped_content(db, link, maximum, reuse_comments=None):
+    p = {"url": link}
+    if reuse_comments:
+        p["reuse_comments"] = reuse_comments
+    key, price = quote_route("collect-content", p)
+    if maximum is None:
+        return generate(db, "collect-content", p, False, None)
+    try:
+        cap = Decimal(maximum)
+    except InvalidOperation:
+        raise ValueError("费用上限需要有效的美元金额") from None
+    if not cap.is_finite() or cap < Decimal(price):
+        raise ValueError(f"本次最多 {price} 美元，超过指定上限")
+    binding = binding_for("collect-content", p, key, price)
+    prior = db.execute(
+        "SELECT * FROM jobs WHERE binding=? AND status!='quoted' AND created>=? ORDER BY created DESC,rowid DESC LIMIT 1",
+        (binding, int(time.time()) - 600),
+    ).fetchone()
+    if prior:
+        if prior["status"] in ("failed", "provider_result_unknown"):
+            raise ValueError(f"此前任务 {prior['id']} 未交付，已阻止重复提交；请查 task")
+        return store.job(db, prior)
+    quote = generate(db, "collect-content", p, False, None)
+    return generate(db, "collect-content", p, True, quote["quote_token"])
+
+
 def generate(db, name, p, confirm, token):
     key, price = quote_route(name, p)
     binding = binding_for(name, p, key, price)
@@ -143,7 +178,7 @@ def generate(db, name, p, confirm, token):
             "maximum_estimate": price,
             "expires_at": now + 600,
             "provider_requests_maximum": (
-                2 if share_video.platform(p["url"]) == "bilibili" else 1
+                content_requests(p) if name == "collect-content" else 2 if share_video.platform(p["url"]) == "bilibili" else 1
             )
             if key
             else int(p.get("source") == "tikhub-sample"),
@@ -170,7 +205,15 @@ def generate(db, name, p, confirm, token):
             from pathlib import Path
 
             tmp = Path(directory)
-            if p.get("media_type") == "live-photo" and name == "collect-video":
+            if name == "collect-content":
+                previous = None
+                if p.get("reuse_comments"):
+                    prior = db.execute("SELECT * FROM jobs WHERE id=? AND engine='collect-content' AND status IN ('completed','partial')",
+                                       (p["reuse_comments"],)).fetchone()
+                    previous = store.job(db, prior)["result"]
+                result = collect_content.collect(p["url"], key, tmp, p.get("source", "tikhub"), previous)
+
+            elif p.get("media_type") == "live-photo" and name == "collect-video":
                 from . import live_photos
 
                 result = live_photos.download(

@@ -121,7 +121,7 @@ def manage(db, action, p):
         return job(db, db.execute("SELECT * FROM jobs WHERE id=?", (p["job_id"],)).fetchone())
     if action == "tasks":
         categories = {"audio":("macos-say","cosyvoice-v1"), "video":("text-video-generate","collect-video"),
-                      "canvas":("canvas-agent-plan",), "collect":("collect-video","collect-transcript")}
+                      "canvas":("canvas-agent-plan",), "collect":("collect-content","collect-video","collect-transcript")}
         kind = p.get("kind")
         if kind and kind not in categories:
             raise ValueError("未支持此本地任务类型")

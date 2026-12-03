@@ -15,7 +15,7 @@ class McpServerTests(unittest.TestCase):
         self.assertEqual(len(tools), len(by_name))
         for identifier in LOCAL:
             self.assertIn(mcp_server.capability_tool_name(identifier), by_name)
-        self.assertNotIn("hq_collect_content", by_name)
+        self.assertTrue(by_name["hq_collect_content"]["annotations"]["openWorldHint"])
         paid = by_name["hq_audio_generate"]["inputSchema"]
         self.assertIn("text", paid["properties"])
         self.assertIn("confirm", paid["properties"])

@@ -85,6 +85,12 @@ def describe(identifier):
         input_schema = {**input_schema, "properties": {"url":{"type":"string", "minLength":8, "maxLength":2048},
             "page_note":{"type":"object"},"media_type":{"type":"string","enum":["video","live-photo"]},"download_authorized":{"type":"boolean"},"source":{"type":"string","enum":["public","tikhub","tikhub-sample","page-export","browser"]}}}
         description = "按具体作品页下载平台许可的完整文件并解码；NASA、Commons，B站可用公开接口，TikHub 需独立授权及确认报价"
+    if identifier == "collect-content":
+        input_schema = {**input_schema, "properties": {"url": {"type": "string", "minLength": 8, "maxLength": 2048,
+                        "description": "单个抖音或小红书作品链接（含官方短链、抖音搜索弹窗）"},
+                        "reuse_comments": {"type": "integer", "minimum": 1, "description": "复用同帖已有评论的本地任务编号，仅补正文"},
+                        "source": {"type": "string", "enum": ["public", "tikhub"], "description": "正文来源；public 只用 HTTPS 读取原帖，评论仍用 TikHub"}}}
+        description = "TikHub 只收作品编号。hq collect-content 作品链接 可先看报价，加 --max-usd 金额确认。最多2页30条，输出正文评论 Markdown 和 JSON"
     if identifier=="collect-video":
         description+="。实况照片快捷入口：hq live-photo 作品链接 --confirm"
     output_schema = {**old["output_schema"], "properties": {
@@ -104,7 +110,7 @@ def main(argv=None):
         args = cli.build_parser(independent=True).parse_args(argv)
         command = "version" if args.version_flag else args.command
         if command is None or command == "help" or args.show_help or getattr(args, "show_command_help", False):
-            result = {"commands": ["status", "doctor", "channels", "capabilities", "describe ID", "run ID", "mcp", "version", "import-record KIND --input @file --confirm","live-photo 作品链接 --confirm"],
+            result = {"commands": ["status", "doctor", "channels", "capabilities", "describe ID", "run ID", "mcp", "version", "import-record KIND --input @file --confirm","live-photo 作品链接 --confirm","collect-content 作品链接 [--max-usd 美元上限]"],
                       "next_actions": ["hq run voices", "hq describe audio-generate"]}
             command = "help"
         elif command == "version":
@@ -116,6 +122,12 @@ def main(argv=None):
             command = "skill.install"
         elif command in ("login", "logout", "skill"):
             raise cli.CliError(6, "not_migrated", "独立模式无需旧站登录；旧授权和旧站 Agent Skill 单独保留")
+        elif command == "collect-content":
+            if not args.url:
+                raise ValueError("用法：hq collect-content '作品链接' [--max-usd 美元上限]")
+            with closing(local_store.connect()) as db, db:
+                db.execute("BEGIN IMMEDIATE")
+                result = {"scope": "local", "result": local_jobs.capped_content(db, args.url, args.max_usd, args.reuse_comments)}
         elif command == "live-photo":
             if not args.url:
                 raise ValueError("用法：hq live-photo '作品链接' --confirm")
@@ -162,7 +174,7 @@ def main(argv=None):
                     raise ValueError("导入需要 --file；其他操作使用 --input")
                 p = cli._load_json(args.input) if args.input else {}
                 if args.url:
-                    if args.input or identifier not in ("collect-video","collect-transcript"):
+                    if args.input or identifier not in ("collect-content","collect-video","collect-transcript"):
                         raise ValueError("--url 仅用于单独提交作品分享链接")
                     p = {"url":args.url}
                     if args.media_type:
