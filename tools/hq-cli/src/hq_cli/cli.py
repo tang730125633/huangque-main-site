@@ -643,6 +643,15 @@ def build_parser(independent=False):
     for name in ("version", "capabilities", "channels", "help", "status", "logout"):
         command = subcommands.add_parser(name, add_help=False, allow_abbrev=False)
         _add_common(command, "show_command_help")
+    if independent:
+        gallery = subcommands.add_parser("live-photo", add_help=False, allow_abbrev=False)
+        _add_common(gallery,"show_command_help")
+        gallery.add_argument("url",nargs="?")
+        gallery.add_argument("--confirm",action="store_true")
+        imp = subcommands.add_parser("import-record", allow_abbrev=False)
+        imp.add_argument("kind", choices=("ip-report", "drama-script", "case"))
+        imp.add_argument("--input", required=True)
+        imp.add_argument("--confirm", action="store_true")
     login = subcommands.add_parser("login", add_help=False, allow_abbrev=False)
     _add_common(login, "show_command_help")
     login.add_argument("--no-browser", action="store_true")
@@ -658,6 +667,11 @@ def build_parser(independent=False):
     run.add_argument("--confirm", action="store_true")
     run.add_argument("--quote-token")
     run.add_argument("--expected-cost", type=int)
+    if independent:
+        run.add_argument("--media-type", choices=("video","live-photo"))
+        run.add_argument("--source", choices=("public","browser","tikhub","tikhub-sample"))
+        run.add_argument("--download-authorized", action="store_true")
+        run.add_argument("--url", help="作品分享链接，供 collect-video 或 collect-transcript 使用")
     run.add_argument("--file")
     run.add_argument("--output")
     run.add_argument("--run-id")

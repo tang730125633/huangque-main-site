@@ -10,7 +10,7 @@ import uuid
 from . import local_render, local_store, video_compose_analysis as analysis, video_compose_media as media
 
 
-def transcribe(source, duration):
+def transcribe(source, duration, language="zh"):
     weights = Path.home() / ".cache/whisper/small.pt"
     if not weights.is_file():
         raise ValueError("本地分析需要已安装的 Whisper small.pt")
@@ -19,10 +19,10 @@ def transcribe(source, duration):
     with tempfile.TemporaryDirectory(prefix="hq-asr-") as work:
         audio = Path(work) / "source.wav"
         subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-protocol_whitelist", "file,pipe",
-                        "-format_whitelist", "mov,matroska,webm", "-i", str(source), "-map", "0:a:0",
+                        "-format_whitelist", "mov,matroska,webm,ogg", "-i", str(source), "-map", "0:a:0",
                         "-ac", "1", "-ar", "16000", str(audio)], check=True, capture_output=True, timeout=180)
         subprocess.run(["whisper", str(audio), "--model", str(weights), "--device", "cpu", "--threads", "4",
-                        "--fp16", "False", "--language", "zh", "--word_timestamps", "True", "--verbose", "False",
+                        "--fp16", "False", *(["--language", language] if language else []), "--word_timestamps", "True", "--verbose", "False",
                         "--output_format", "json", "--output_dir", work], check=True, capture_output=True, timeout=900,
                        env={**os.environ, "HF_HUB_OFFLINE": "1"})
         transcript = json.loads((Path(work) / "source.json").read_text())

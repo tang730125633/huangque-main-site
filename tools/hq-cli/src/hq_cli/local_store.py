@@ -20,16 +20,25 @@ def connect():
     directory = root()
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     db = sqlite3.connect(directory / "workspace.sqlite3", timeout=15)
+    db.execute("PRAGMA foreign_keys=ON")
     db.row_factory = sqlite3.Row
     db.executescript("""
         CREATE TABLE IF NOT EXISTS jobs (
             id INTEGER PRIMARY KEY, token TEXT UNIQUE NOT NULL, binding TEXT NOT NULL,
             engine TEXT NOT NULL, status TEXT NOT NULL, created INTEGER NOT NULL, asset_id INTEGER);
+        CREATE TABLE IF NOT EXISTS job_results (id INTEGER PRIMARY KEY REFERENCES jobs(id), data TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS assets (
             id INTEGER PRIMARY KEY, kind TEXT NOT NULL, file TEXT UNIQUE NOT NULL, mime TEXT NOT NULL,
             sha256 TEXT NOT NULL, favorite INTEGER NOT NULL DEFAULT 0, tags TEXT NOT NULL DEFAULT '[]');
         CREATE TABLE IF NOT EXISTS pending_deletes (file TEXT PRIMARY KEY);
         CREATE TABLE IF NOT EXISTS projects (project_id TEXT PRIMARY KEY, title TEXT NOT NULL, revision INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS local_records (
+            id TEXT PRIMARY KEY, kind TEXT NOT NULL, parent TEXT REFERENCES local_records(id) ON DELETE CASCADE,
+            data TEXT NOT NULL, liked INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS local_requests (scope TEXT NOT NULL, key TEXT NOT NULL, binding TEXT NOT NULL,
+            response TEXT NOT NULL, PRIMARY KEY(scope,key));
+        CREATE TABLE IF NOT EXISTS ip_reports (project_id TEXT PRIMARY KEY REFERENCES projects(project_id) ON DELETE CASCADE,
+            revision INTEGER NOT NULL, content TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS leads (lead_id TEXT PRIMARY KEY, data TEXT NOT NULL);
     """)
     purge_deleted_files(db)
@@ -98,6 +107,9 @@ def job(db, row):
         raise ValueError("本地任务不存在")
     result = {key: row[key] for key in ("engine", "status", "created")}
     result["job_id"] = row["id"]
+    detail = db.execute("SELECT data FROM job_results WHERE id=?", (row["id"],)).fetchone()
+    if detail:
+        result["result"] = json.loads(detail[0])
     if row["asset_id"]:
         record = db.execute("SELECT * FROM assets WHERE id=?", (row["asset_id"],)).fetchone()
         result["asset"] = asset(record) if record else None
@@ -108,11 +120,17 @@ def manage(db, action, p):
     if action == "task":
         return job(db, db.execute("SELECT * FROM jobs WHERE id=?", (p["job_id"],)).fetchone())
     if action == "tasks":
-        if p.get("kind", "") not in ("", "audio"):
-            raise ValueError("本地任务列表目前只跟踪本机与百炼语音；视频进度请查 video-compose-project")
+        categories = {"audio":("macos-say","cosyvoice-v1"), "video":("text-video-generate","collect-video"),
+                      "canvas":("canvas-agent-plan",), "collect":("collect-video","collect-transcript")}
+        kind = p.get("kind")
+        if kind and kind not in categories:
+            raise ValueError("未支持此本地任务类型")
+        engines = categories.get(kind, ())
+        condition = " AND engine IN ("+",".join("?" for _ in engines)+")" if engines else ""
         limit = p.get("page_size", 20)
-        rows = db.execute("SELECT * FROM jobs WHERE status!='quoted' AND created>=? ORDER BY created DESC,rowid DESC LIMIT ? OFFSET ?",
-                          (time.time() - p.get("days", 30) * 86400, limit, (p.get("page", 1)-1)*limit))
+        rows = db.execute("SELECT * FROM jobs WHERE status!='quoted' AND created>=?" + condition +
+                          " ORDER BY created DESC,rowid DESC LIMIT ? OFFSET ?",
+                          (time.time()-p.get("days",30)*86400,*engines,limit,(p.get("page",1)-1)*limit))
         return {"tasks": [job(db, row) for row in rows]}
     if action == "assets":
         if p["kind"] not in {"image", "audio", "video"}:

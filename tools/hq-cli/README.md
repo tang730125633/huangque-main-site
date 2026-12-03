@@ -1,6 +1,6 @@
 # 黄雀独立 CLI
 
-本地开发版 `0.16.0.dev1`。安装后执行 `hq version` 会返回 `runtime: independent`。CLI 不读取黄雀主站授权、不连接主站或泽龙中转站。它在当前用户的独立目录保存本机任务、项目和素材。
+本地开发版 `0.16.0.dev2`。安装后执行 `hq version` 会返回 `runtime: independent`。CLI 不读取黄雀主站授权、不连接主站或泽龙中转站。它在当前用户的独立目录保存本机任务、项目和素材。
 
 ```sh
 hq status
@@ -29,6 +29,34 @@ hq run tasks
 正式语音沿用黄雀原有四个公共音色、原模型 `cosyvoice-v1` 及阿里百炼官方连接。省略 `voice` 时默认选择原公共音色。只有使用者在本机配置专用的 `HQ_CLI_DASHSCOPE_API_KEY` 和经本人核对的北京地域合同单价 `HQ_CLI_COSYVOICE_V1_CNY_PER_10K` 后才能取得估算。该估算按每个输入字符最多两个计费字符计算，以人民币表示。实际扣费由供应商结算。[百炼计费说明](https://help.aliyun.com/zh/model-studio/model-pricing)
 
 CLI 不读取通用生产密钥，也不会自动切换模型。本机音色支持语速，不能复现原音色、克隆声音或调节音调音量。
+
+## 分享链接取回视频
+
+`hq run collect-video --url 'https://b23.tv/BV1Fb4111732'` 先返回报价。用相同命令追加 `--confirm --quote-token 报价令牌` 取得文件。回执内的 `result.result` 含作品编号、实际时长、画幅、编解码器、音轨、文件路径和请求次数。任务可以用同一报价安全重查。
+
+B 站可选无登录的公开路线，要求作品详情允许下载。DASH 取最高可验证画幅，音视频原轨合并。NASA 和 Wikimedia Commons 读取发布者提供的文件。单个作品各轨合计最多 512 MiB，采集转写目前最多 180 秒。多集、付费或未提供许可下载文件时会返回具体阻碍。
+
+独立 TikHub 适配 B 站与抖音，专用环境变量分别为 `HQ_CLI_TIKHUB_API_KEY` 与 `HQ_CLI_TIKHUB_USD_PER_CALL`。后者须由使用者核实为所选接口单次美元上限。使用 `--input @文件` 传入 `url`、`source` 和 `download_authorized`。B 站最多两次，抖音最多一次，接口返回空作品也可能收费。公共解析路线可以显式指定 `source=public`。其他平台的授权、网络和格式条件以真实下载回执为准。
+
+### 实况照片
+
+抖音和小红书均按图集原顺序保存。每项包含编号、静图、同项动轨、实际格式、尺寸、时长和摘要；部分资源缺失时保留已成功下载的部分。归档包含平台交付的两个文件，未封装为苹果相册配对格式。
+
+    hq live-photo '作品分享链接' --confirm
+
+确认作者允许保存后运行此命令。该快捷入口只走免费路线；十分钟内相同输入重用同一任务。底层 `hq run collect-video` 也支持显式报价和确认。浏览器路线使用临时 Chrome、Node 和 renderer 内的 puppeteer-core，仅加载目标站点。抖音个人搜索弹窗校验唯一的 modal_id。平台安全页不作作品数据。
+
+若作者允许保存、正常页面已经打开，可将仅该帖的有序公开媒体清单放在 `page_note` 中，使用 `source=page-export`、`media_type=live-photo`、`download_authorized=true`、`url` 通过 JSON 输入；`page_note.noteId` 或 `awemeId` 必须匹配原帖编号。该路线由操作者提供来源，CLI 不会把它标为独立获取网页。不要放入 Cookie。小红书公开回执省略分享参数。
+
+抖音 `source=tikhub-sample` 是显式选择官方免费固定视频数据，仍需作品 ID 相符；该模式不查询任意视频，不支持实况。普通付费 TikHub 路线还需独立授权与合同费率。小红书视频采用视频笔记接口，实况使用图文笔记接口，各最多调用一次。
+
+## 本地创作
+
+- 画布支持创建、列查、写节点与连线、删除。写入需给出 `base_version` 和 `op_id`。数字人口播设置随本地画布保存，修改和删除均核对项目版本。两者只支持单人工作区。
+- 短剧支持新建、分页查询和删除。`hq import-record drama-script --input @文件 --confirm` 将已授权的对话和完成剧本关联到新项目，并用原开拍算法计算、保存检查结果。文件字段为 `rights=owned_or_authorized`、`project_id`、`revision`、`messages`、`script`。同样的导入命令支持 `ip-report` 与 `case`。
+- 本机字幕卡需 FFmpeg、FFprobe、Pillow 和 macOS 婷婷。`text-video-generate` 的组合为 `template=local/narration-card`、`style=local_ink`、`voice=macos:Tingting`。现成文稿用 `mode=fixed`。成片为带朗读音轨的 1080×1920 MP4，人像口型尚未接入。
+- 提示词优化、主题写稿和画布新文本节点建议使用本地 Ollama 模型 `qwen2.5:1.5b`，仅连接 `127.0.0.1:11434`。模型须在本机安装。所有规划待单独确认写入。
+- 可选 Python 媒体依赖为 Pillow、yt-dlp。安装本地 wheel 后可单独安装这两项。CLI 不会自动购买服务或下载模型。
 
 ## 数据与接口
 
