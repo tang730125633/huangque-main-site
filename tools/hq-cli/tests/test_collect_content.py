@@ -58,6 +58,56 @@ class CollectContentTests(unittest.TestCase):
             self.assertEqual(1, read.call_count)
             self.assertNotIn("secret", str(read.call_args_list))
 
+    def test_public_body_uses_complete_redirect_and_only_original_note(self):
+        work = "1" * 24
+        full = "https://www.xiaohongshu.com/explore/" + work + "?xsec_token=private&source=share"
+        short = "https://xhslink.com/a/short"
+        text = "第一行\n第二行 #海[话题]#"
+        note = {"noteId": work, "desc": text, "title": "标题", "user": {"nickname": "作者"}}
+        state = {"note": {"noteDetailMap": {work: {"note": note}}}, "feed": [{**note, "desc": "推荐"}]}
+
+        def fetch(link, dest, *args, **kwargs):
+            if link == short:
+                self.assertTrue(kwargs["stop_at"](full))
+                return full
+            self.assertEqual(full, link)
+            dest.write_text("<script>window.__INITIAL_STATE__=" + json.dumps(state) + "</script>")
+            return full
+
+        with tempfile.TemporaryDirectory() as directory, patch.object(local_store, "root", return_value=Path(directory)), \
+             patch.object(content.share_video, "fetch", side_effect=fetch) as read, \
+             patch.object(content.share_video, "read_json", side_effect=AssertionError("付费或评论请求")):
+            r = content.body_only(short)
+            self.assertEqual((text, "标题", "作者", ["海"]), (r["text"], r["title"], r["author"], r["tags"]))
+            self.assertEqual(2, read.call_count)
+            self.assertNotIn("private", Path(r["json_file"]).read_text())
+            self.assertIn(text, Path(r["markdown_file"]).read_text())
+            note["noteId"] = "2" * 24
+            self.assertEqual("unavailable", content.body_only(full)["delivery"])
+            note.update(noteId=work, desc="")
+            self.assertEqual("unavailable", content.body_only(full)["delivery"])
+
+    def test_public_login_redirect_returns_redacted_error_without_following(self):
+        import subprocess
+        from contextlib import redirect_stderr
+        from io import StringIO
+        from hq_cli import independent
+        link = "https://www.xiaohongshu.com/explore/" + "a" * 24 + "?xsec_token=private"
+        redirect = b"302\nhttps://www.xiaohongshu.com/login?redirect=private"
+        err = StringIO()
+        with tempfile.TemporaryDirectory() as directory, patch.object(local_store, "root", return_value=Path(directory)), \
+             patch.object(content.share_video.socket, "getaddrinfo", return_value=[(0, 0, 0, "", ("1.1.1.1", 443))]), \
+             patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, redirect)) as transport, \
+             patch.object(content, "credential", side_effect=AssertionError("不需要付费授权")), redirect_stderr(err):
+            self.assertNotEqual(0, independent.main(["collect-content", link, "--body-only"]))
+            transport.assert_called_once()
+            self.assertEqual(link, transport.call_args.args[0][-1])
+            result = json.loads(err.getvalue())["details"]
+            self.assertEqual(("unavailable", 0, 0), (result["delivery"], result["provider_requests"], result["comment_requests"]))
+            self.assertEqual(302, result["source_receipt"]["http"][0]["http_status"])
+            self.assertEqual("/login", result["source_receipt"]["redirect_path"])
+            self.assertNotIn("private", err.getvalue())
+
     def test_refuse_wrong_work(self):
         with self.assertRaisesRegex(ValueError, "不匹配"):
             content.document("douyin", "123", {"aweme_detail": {"aweme_id": "124", "desc": "错帖"}})

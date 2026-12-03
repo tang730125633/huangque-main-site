@@ -647,6 +647,7 @@ def build_parser(independent=False):
         content = subcommands.add_parser("collect-content", add_help=False, allow_abbrev=False)
         _add_common(content, "show_command_help")
         content.add_argument("url", nargs="?")
+        content.add_argument("--body-only", action="store_true", help="仅从官方公开分享页取正文，免费")
         content.add_argument("--reuse-comments", type=int, help="复用该同帖任务已保存的评论，只补正文")
         content.add_argument("--max-usd", help="本次允许支出的最高美元金额")
         gallery = subcommands.add_parser("live-photo", add_help=False, allow_abbrev=False)

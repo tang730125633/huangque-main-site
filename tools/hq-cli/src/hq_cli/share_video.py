@@ -143,6 +143,12 @@ def fetch(
         if r.returncode:
             raise ValueError(f"{host} 传输失败 curl={r.returncode}")
         code, redirect = r.stdout.decode().split("\n", 1)
+        if not credential and "http_receipts" in budget:
+            fields = url.parse_qs(parsed(link).query)
+            budget["http_receipts"].append({
+                "host": host, "http_status": int(code), "method": "HEAD" if head else "GET",
+                "share_parameters": [name for name in ("xsec_token", "xsec_source", "source") if name in fields],
+            })
         if code in ("301", "302", "303", "307", "308"):
             if credential:
                 raise ValueError("供应商 API 意外重定向，已停止")

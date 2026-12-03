@@ -106,7 +106,7 @@ def post_id(site, link):
     return m[1] if m else None
 
 
-def public_note(site, page, ident):
+def declared_state(site, page):
     # Only the normal public share page's declared JSON. No script execution or session secrets.
     key = "__INITIAL_STATE__" if site == "xhs" else "_ROUTER_DATA"
     match = re.search(r"(?:window\.)?" + key + r"\s*=\s*", page)
@@ -118,8 +118,11 @@ def public_note(site, page, ident):
         lambda m: "null" if m[0] == "undefined" else m[0],
         raw,
     )
-    value = json.loads(raw)
-    pending = [value]
+    return json.loads(raw)
+
+
+def public_note(site, page, ident):
+    pending = [declared_state(site, page)]
     while pending:
         row = pending.pop()
         if isinstance(row, dict):

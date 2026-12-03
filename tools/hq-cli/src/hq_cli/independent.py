@@ -4,7 +4,7 @@ import sqlite3
 import subprocess
 import sys
 
-from . import cli, local_creation, local_projects, local_jobs, local_audio, local_compose, local_store, mcp_server, pixelle_catalog
+from . import collect_content, cli, local_creation, local_projects, local_jobs, local_audio, local_compose, local_store, mcp_server, pixelle_catalog
 from .catalog import CAPABILITIES
 
 
@@ -90,7 +90,7 @@ def describe(identifier):
                         "description": "单个抖音或小红书作品链接（含官方短链、抖音搜索弹窗）"},
                         "reuse_comments": {"type": "integer", "minimum": 1, "description": "复用同帖已有评论的本地任务编号，仅补正文"},
                         "source": {"type": "string", "enum": ["public", "tikhub"], "description": "正文来源；public 只用 HTTPS 读取原帖，评论仍用 TikHub"}}}
-        description = "TikHub 只收作品编号。hq collect-content 作品链接 可先看报价，加 --max-usd 金额确认。最多2页30条，输出正文评论 Markdown 和 JSON"
+        description = "加 --body-only 免费从官方分享页仅读正文。hq collect-content 作品链接 可先看报价，加 --max-usd 金额确认。最多2页30条，输出正文评论 Markdown 和 JSON"
     if identifier=="collect-video":
         description+="。实况照片快捷入口：hq live-photo 作品链接 --confirm"
     output_schema = {**old["output_schema"], "properties": {
@@ -110,7 +110,7 @@ def main(argv=None):
         args = cli.build_parser(independent=True).parse_args(argv)
         command = "version" if args.version_flag else args.command
         if command is None or command == "help" or args.show_help or getattr(args, "show_command_help", False):
-            result = {"commands": ["status", "doctor", "channels", "capabilities", "describe ID", "run ID", "mcp", "version", "import-record KIND --input @file --confirm","live-photo 作品链接 --confirm","collect-content 作品链接 [--max-usd 美元上限]"],
+            result = {"commands": ["status", "doctor", "channels", "capabilities", "describe ID", "run ID", "mcp", "version", "import-record KIND --input @file --confirm","live-photo 作品链接 --confirm","collect-content 作品链接 [--body-only | --max-usd 美元上限]"],
                       "next_actions": ["hq run voices", "hq describe audio-generate"]}
             command = "help"
         elif command == "version":
@@ -125,9 +125,17 @@ def main(argv=None):
         elif command == "collect-content":
             if not args.url:
                 raise ValueError("用法：hq collect-content '作品链接' [--max-usd 美元上限]")
-            with closing(local_store.connect()) as db, db:
-                db.execute("BEGIN IMMEDIATE")
-                result = {"scope": "local", "result": local_jobs.capped_content(db, args.url, args.max_usd, args.reuse_comments)}
+            if args.body_only:
+                if args.reuse_comments is not None or args.max_usd is not None:
+                    raise ValueError("--body-only 独立使用，免费且不采集评论")
+                value = collect_content.body_only(args.url)
+                if value["delivery"] == "unavailable":
+                    raise cli.CliError(4, "body_unavailable", value["body_error"], value)
+                result = {"scope": "local", "result": value}
+            else:
+                with closing(local_store.connect()) as db, db:
+                    db.execute("BEGIN IMMEDIATE")
+                    result = {"scope": "local", "result": local_jobs.capped_content(db, args.url, args.max_usd, args.reuse_comments)}
         elif command == "live-photo":
             if not args.url:
                 raise ValueError("用法：hq live-photo '作品链接' --confirm")

@@ -1,10 +1,14 @@
 """Collect one work and its own comment pages using the independent TikHub account."""
 
+from datetime import datetime, timezone
+import hashlib
 import json
 import os
+from pathlib import Path
 import re
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.parse
 import uuid
@@ -106,11 +110,64 @@ def comment_rows(site, ident, rows, parent=None):
             yield from comment_rows(site, ident, children, str(cid))
 
 
+def gate_path(link):
+    path = share_video.parsed(link).path.lower()
+    return any(part in ("website-login", "login", "captcha", "verify", "security") for part in path.split("/"))
+
+
+def public_body(site, ident, link, tmp, budget, receipt):
+    page = tmp / "public-page"
+    final = share_video.fetch(link, page, share_video.PLATFORMS[site], budget, 4 * 1024 * 1024,
+                              stop_at=gate_path)
+    if gate_path(final):
+        path = share_video.parsed(final).path
+        receipt["redirect_kind"] = "login_or_verification"
+        if path in ("/website-login/error", "/website-login/captcha", "/login"):
+            receipt["redirect_path"] = path
+        code = urllib.parse.parse_qs(share_video.parsed(final).query).get("error_code", [""])[0]
+        if re.fullmatch(r"-?[0-9]{1,10}", code):
+            receipt["platform_error_code"] = code
+        raise ValueError("原帖请求跳转至平台登录或验证入口")
+    if live_photos.post_id(site, final) != ident:
+        raise ValueError("公开页面没有返回指定作品")
+    raw = page.read_bytes()
+    receipt["page_sha256"] = hashlib.sha256(raw).hexdigest()
+    if site == "xhs":
+        state = live_photos.declared_state(site, raw.decode("utf-8"))
+        notes = state.get("note") if isinstance(state, dict) else None
+        details = notes.get("noteDetailMap") if isinstance(notes, dict) else None
+        detail = details.get(ident) if isinstance(details, dict) else None
+        note = detail.get("note") if isinstance(detail, dict) else None
+        if not isinstance(note, dict) or note.get("noteId") != ident:
+            raise ValueError("页面未提供该笔记编号对应的原帖详情")
+        receipt["body_field"] = "__INITIAL_STATE__.note.noteDetailMap[work_id].note.desc"
+    else:
+        note = live_photos.public_note(site, raw.decode("utf-8"), ident)
+        receipt["body_field"] = "_ROUTER_DATA (matched aweme_id).desc"
+    body = note.get("desc")
+    if not isinstance(body, str) or not body.strip():
+        raise ValueError("该作品的正文字段为空")
+    return dict(text=body, title=note.get("title") or "",
+                author=(note.get("user") or note.get("author") or {}).get("nickname"),
+                tags=[v["name"] for v in note.get("tagList") or [] if v.get("name")]
+                     or list(dict.fromkeys(re.findall(r"#([^#\s\[]+)", body))),
+                displayed_count=(note.get("interactInfo") or {}).get("commentCount"))
+
+
+def body_only(link):
+    root = local_store.root()
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=root) as directory:
+        return collect(link, "", Path(directory), "public", body_only=True)
+
+
 def markdown(result):
     lines = ["# " + (result["title"] or "作品正文"), "", result["source_url"], "",
-             "作者　" + (result["author"] or "未知"), "", "## 正文", "", (result["text"] if result.get("body_status") == "available" else "正文未取得。" + result.get("body_error", "")), "",
-             "## 评论", "", f"已取 {result['count']} 条，平台显示 {result['displayed_count'] if result['displayed_count'] is not None else '未知'} 条。",
-             result["boundary"], ""]
+             "作者　" + (result["author"] or "未知"), "", "## 正文", "", (result["text"] if result.get("body_status") == "available" else "正文未取得。" + result.get("body_error", "")), ""]
+    if result.get("body_only"):
+        return "\n".join(lines) + "\n"
+    lines.extend(["## 评论", "", f"已取 {result['count']} 条，平台显示 {result['displayed_count'] if result['displayed_count'] is not None else '未知'} 条。",
+             result["boundary"], ""])
     for c in result["comments"]:
         by = c["author"] or "未提供昵称"
         kind = "回复 " + c["parent_id"] if c["parent_id"] else "一级评论"
@@ -120,15 +177,21 @@ def markdown(result):
     return "\n".join(lines) + "\n"
 
 
-def collect(link, key, tmp, source="tikhub", previous=None):
+def collect(link, key, tmp, source="tikhub", previous=None, *, body_only=False):
     site, ident = target(link)
     budget = {"requests": 0, "deadline": time.monotonic() + 90}
+    if body_only and (source != "public" or previous):
+        raise ValueError("仅正文入口只允许免费公开页面")
+    public_receipt = {"checked_at": datetime.now(timezone.utc).isoformat(), "http": []}
+    if source == "public":
+        budget["http_receipts"] = public_receipt["http"]
     if not ident:
         try:
             final = share_video.fetch(link, tmp / "short", share_video.PLATFORMS[site], budget, 1024 * 1024,
                                       head=True, stop_at=lambda u: bool(live_photos.post_id(site, u)))
         except (OSError, subprocess.SubprocessError) as exc:
             raise ValueError(safe_error(exc)) from None
+        link = final
         ident = live_photos.post_id(site, final)
         if not ident:
             raise ValueError("分享短链没有指向可核验的作品")
@@ -163,24 +226,18 @@ def collect(link, key, tmp, source="tikhub", previous=None):
                   text="", title="", tags=[], author=None, displayed_count=None)
     try:
         if source == "public":
-            page = tmp / "public-page"
-            direct = link if live_photos.post_id(site, link) else result["source_url"]
-            final = share_video.fetch(direct, page, share_video.PLATFORMS[site], budget, 4 * 1024 * 1024)
-            if live_photos.post_id(site, final) != ident:
-                raise ValueError("公开页面没有返回指定作品")
-            note = live_photos.public_note(site, page.read_text(encoding="utf-8"), ident)
-            result.update(text=note.get("desc") or "", title=note.get("title") or "",
-                          author=(note.get("user") or note.get("author") or {}).get("nickname"),
-                          tags=[v["name"] for v in note.get("tagList") or [] if v.get("name")],
-                          displayed_count=(note.get("interactInfo") or {}).get("commentCount"))
-            if not (result["text"] or result["title"]):
-                raise ValueError("没有可读正文或标题")
+            result["source_receipt"] = public_receipt
+            result.update(public_body(site, ident, link, tmp, budget, public_receipt))
         else:
             result.update(document(site, ident, request(detail_path, {})))
         result["body_status"] = "available"
     except (ValueError, OSError, subprocess.SubprocessError) as exc:
         result.update(body_status="unavailable", body_error=safe_error(exc))
     result["body_source"] = source
+    if body_only:
+        result.update(body_only=True, provider="public", provider_requests=0, comment_requests=0,
+                      delivery="complete" if result["body_status"] == "available" else "unavailable")
+        return save(result, tmp)
     comments = {}
     params = {"cursor": 0, "count": 20} if site == "douyin" else {"index": 0}
     boundary = f"达到本次最多 {MAX_PAGES} 页的上限。"
@@ -237,6 +294,10 @@ def collect(link, key, tmp, source="tikhub", previous=None):
     result.update(provider="tikhub", comments=entries, count=len(entries), readable_count=readable,
                   pages=pages, limit=LIMIT, boundary=boundary, provider_requests=calls, receipts=receipts,
                   delivery="complete" if readable and result["body_status"] == "available" and not boundary.startswith("评论读取中止") else "partial")
+    return save(result, tmp)
+
+
+def save(result, tmp):
     directory = local_store.root() / ("post_" + uuid.uuid4().hex)
     result.update(directory=str(directory), markdown_file=str(directory / "作品.md"), json_file=str(directory / "作品.json"))
     out = tmp / "post"
